@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>I-Beam Shear & Moment Visualizer</title>
+<meta name="claude:search" content="Interactive statics tool for a simply supported I-beam. Slide a point load along a 350 mm beam and move the two pin supports, and watch the shear force (V) and bending moment (M) diagrams update live, along with the reactions and the maximum bending and shear stress. Shows the I-beam cross-section used to find the moment of inertia I and first moment of area Q. A beam calculator / shear and moment diagram grapher for a strength of materials lab.">
+<style>
+  :root{
+    --bg:#f4f5f7; --card:#ffffff; --ink:#1f2328; --muted:#5b616e;
+    --line:#d7dae0; --beam:#b9bec7; --beam2:#9aa0ab;
+    --load:#c0392b; --vpos:#2f6db0; --mpos:#1f9d6b; --accent:#3b4252;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    line-height:1.5;padding:18px;}
+  h1{font-size:20px;font-weight:600;margin:0 0 4px}
+  .sub{color:var(--muted);font-size:13px;margin:0 0 16px}
+  .wrap{max-width:1080px;margin:0 auto}
+  .grid{display:grid;grid-template-columns:1fr 320px;gap:16px;align-items:start}
+  @media(max-width:820px){.grid{grid-template-columns:1fr}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+  .card h2{font-size:14px;font-weight:600;margin:0 0 10px;letter-spacing:.01em}
+  .controls{display:flex;flex-direction:column;gap:14px}
+  .ctl label{display:block;font-size:13px;font-weight:600;margin-bottom:6px}
+  .ctl .val{font-weight:400;color:var(--muted)}
+  input[type=range]{width:100%;accent-color:var(--accent)}
+  .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+  button.pill{font:inherit;font-size:12px;border:1px solid var(--line);background:#fff;
+    border-radius:999px;padding:5px 11px;cursor:pointer;color:var(--ink)}
+  button.pill:hover{border-color:var(--accent)}
+  button.pill.active{background:var(--accent);color:#fff;border-color:var(--accent)}
+  .numin{width:90px;font:inherit;padding:5px 8px;border:1px solid var(--line);border-radius:7px}
+  .results{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:4px}
+  .res{background:#f8f9fb;border:1px solid var(--line);border-radius:9px;padding:9px 11px}
+  .res .k{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+  .res .v{font-size:17px;font-weight:600;margin-top:2px}
+  .res .u{font-size:11px;color:var(--muted);font-weight:400}
+  svg{display:block;width:100%;height:auto}
+  .note{font-size:12px;color:var(--muted);margin-top:10px}
+  .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:8px}
+  .legend span{display:inline-flex;align-items:center;gap:5px}
+  .sw{width:12px;height:12px;border-radius:3px;display:inline-block}
+  details{margin-top:12px;font-size:13px}
+  summary{cursor:pointer;font-weight:600}
+  code{background:#eef0f3;padding:1px 5px;border-radius:4px;font-size:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>I-Beam shear &amp; moment visualizer</h1>
+  <p class="sub">Slide the load along the 350&nbsp;mm beam, move the supports, and watch V, M and the stresses update live.</p>
+
+  <div class="grid">
+    <!-- LEFT: diagrams -->
+    <div style="display:flex;flex-direction:column;gap:16px">
+      <div class="card">
+        <h2>Beam, shear (V) and bending moment (M)</h2>
+        <svg id="diagram" viewBox="0 0 760 600" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Beam elevation with shear and bending moment diagrams"></svg>
+        <div class="legend">
+          <span><span class="sw" style="background:var(--load)"></span>Point load (5000 N default)</span>
+          <span><span class="sw" style="background:var(--vpos)"></span>Shear V</span>
+          <span><span class="sw" style="background:var(--mpos)"></span>Moment M</span>
+          <span><span class="sw" style="background:var(--accent)"></span>Pin support</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Cross-section (front view) &mdash; used to find I and Q</h2>
+        <div style="display:flex;gap:18px;flex-wrap:wrap;align-items:center;justify-content:center">
+          <svg id="section" viewBox="0 0 260 300" style="max-width:240px" role="img" aria-label="I-beam cross-section with dimensions"></svg>
+          <svg id="iso" viewBox="0 0 320 300" style="max-width:320px" role="img" aria-label="Pseudo-3D isometric beam"></svg>
+        </div>
+        <p class="note">Section is fixed: flanges 32&times;6&nbsp;mm, web 30&nbsp;mm wide &times; 64&nbsp;mm tall, depth 76&nbsp;mm. Neutral axis at mid-depth (c = 38&nbsp;mm).
+        I = 1&nbsp;126&nbsp;912&nbsp;mm<sup>4</sup>, Q<sub>NA</sub> = 22&nbsp;080&nbsp;mm<sup>3</sup>, t = 30&nbsp;mm.</p>
+      </div>
+    </div>
+
+    <!-- RIGHT: controls + results -->
+    <div style="display:flex;flex-direction:column;gap:16px">
+      <div class="card controls">
+        <h2>Controls</h2>
+
+        <div class="ctl">
+          <label>Load position from left end: <span class="val"><span id="posVal">175</span> mm &nbsp;|&nbsp; offset from span centre <span id="offVal">0</span> mm</span></label>
+          <input type="range" id="pos" min="0" max="350" step="1" value="175">
+          <div class="row">
+            <button class="pill" data-pos="175" id="btnCenter">Centre (175)</button>
+            <button class="pill" data-pos="140" id="btnOff">Off-centre (140)</button>
+          </div>
+        </div>
+
+        <div class="ctl">
+          <label>Support inset from each end: <span class="val"><span id="insVal">25</span> mm &nbsp;|&nbsp; supports <span id="spanVal">300</span> mm apart</span></label>
+          <input type="range" id="inset" min="0" max="70" step="1" value="25">
+          <div class="row">
+            <button class="pill" data-inset="0">Ends (0)</button>
+            <button class="pill" data-inset="25">Inset 25</button>
+          </div>
+        </div>
+
+        <div class="ctl">
+          <label for="load">Load magnitude P</label>
+          <input type="number" class="numin" id="load" min="0" max="100000" step="100" value="5000"> N
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Results (live)</h2>
+        <div class="results">
+          <div class="res"><div class="k">Left reaction R<sub>A</sub></div><div class="v"><span id="rA">2500</span> <span class="u">N</span></div></div>
+          <div class="res"><div class="k">Right reaction R<sub>B</sub></div><div class="v"><span id="rB">2500</span> <span class="u">N</span></div></div>
+          <div class="res"><div class="k">Max shear V<sub>max</sub></div><div class="v"><span id="vmax">2500</span> <span class="u">N</span></div></div>
+          <div class="res"><div class="k">Max moment M<sub>max</sub></div><div class="v"><span id="mmax">375000</span> <span class="u">N&middot;mm</span></div></div>
+          <div class="res"><div class="k">Bending stress &sigma;<sub>max</sub></div><div class="v"><span id="sig">12.64</span> <span class="u">MPa</span></div></div>
+          <div class="res"><div class="k">Shear stress &tau;<sub>max</sub></div><div class="v"><span id="tau">1.63</span> <span class="u">MPa</span></div></div>
+        </div>
+        <details>
+          <summary>Formulas</summary>
+          <p style="margin:8px 0 0">&sigma; = Mc / I &nbsp;&middot;&nbsp; &tau; = VQ / (I t)<br>
+          Reactions by statics: &Sigma;M = 0 about a support.<br>
+          With supports at the ends (inset 0) and the load at 175&nbsp;mm you recover the lab values
+          (&sigma; = 14.75&nbsp;MPa, &tau; = 1.63&nbsp;MPa, span 350&nbsp;mm). Insetting the supports shortens
+          the span, which changes M and the reactions.</p>
+        </details>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  // ---- fixed section properties (mm) ----
+  const I = 1126912, c = 38, Q = 22080, t = 30;
+  const Lbeam = 350;
+
+  // geometry of cross-section for drawing
+  const SEC = { bf:32, tf:6, tw:30, hw:64, H:76 };
+
+  const el = id => document.getElementById(id);
+  const pos = el('pos'), inset = el('inset'), load = el('load');
+
+  function state(){
+    const xP = +pos.value;
+    const d  = +inset.value;
+    const P  = Math.max(0, +load.value || 0);
+    const xL = d, xR = Lbeam - d;
+    return {xP, d, P, xL, xR, span:(xR-xL)};
+  }
+
+  function reactions(s){
+    if(s.span<=0) return {RA:0,RB:0};
+    const RB = s.P*(s.xP - s.xL)/s.span;
+    const RA = s.P - RB;
+    return {RA, RB};
+  }
+  // forces strictly to the left of x
+  function Vat(x,s,R){
+    let v=0;
+    if(x>s.xL) v+=R.RA;
+    if(x>s.xR) v+=R.RB;
+    if(x>s.xP) v-=s.P;
+    return v;
+  }
+  function Mat(x,s,R){
+    let m=0;
+    if(x>=s.xL) m+=R.RA*(x-s.xL);
+    if(x>=s.xR) m+=R.RB*(x-s.xR);
+    if(x>=s.xP) m-=s.P*(x-s.xP);
+    return m;
+  }
+
+  // ---------- main diagram ----------
+  const ML=60, MR=40, W=760;
+  const X = x => ML + (x/Lbeam)*(W-ML-MR);
+
+  function fmt(n,dp){ return (Math.abs(n)<1e-9?0:n).toLocaleString('en-US',{maximumFractionDigits:dp,minimumFractionDigits:0}); }
+
+  function render(){
+    const s=state(), R=reactions(s);
+
+    // readouts
+    el('posVal').textContent = s.xP;
+    el('offVal').textContent = (s.xP - Lbeam/2>0?'+':'') + (s.xP - Lbeam/2);
+    el('insVal').textContent = s.d;
+    el('spanVal').textContent = s.span;
+    el('rA').textContent = fmt(R.RA,1);
+    el('rB').textContent = fmt(R.RB,1);
+
+    // breakpoints
+    const bps=[...new Set([0,s.xL,s.xR,s.xP,Lbeam])].sort((a,b)=>a-b);
+    // shear intervals
+    let vmax=0; const vIntervals=[];
+    for(let i=0;i<bps.length-1;i++){
+      const mid=(bps[i]+bps[i+1])/2;
+      const v=Vat(mid,s,R);
+      vIntervals.push({x0:bps[i],x1:bps[i+1],v});
+      vmax=Math.max(vmax,Math.abs(v));
+    }
+    // moment at breakpoints
+    let mmax=0; const mPts=bps.map(x=>{const m=Mat(x,s,R);mmax=Math.max(mmax,Math.abs(m));return {x,m};});
+
+    el('vmax').textContent=fmt(vmax,1);
+    el('mmax').textContent=fmt(mmax,0);
+    el('sig').textContent=(mmax*c/I).toFixed(2);
+    el('tau').textContent=(vmax*Q/(I*t)).toFixed(2);
+
+    // ----- build SVG -----
+    const vScale = vmax>0?55/vmax:0;
+    const mScale = mmax>0?60/mmax:0;
+    const beamY=70, vZero=250, mZero=430;
+    let g='';
+
+    // ===== BEAM ELEVATION (reference style) =====
+    const bx0=X(0), bx1=X(Lbeam);
+    g+=`<rect x="${bx0}" y="${beamY-14}" width="${bx1-bx0}" height="28" rx="2" fill="var(--beam)" stroke="var(--beam2)" stroke-width="1"/>`;
+    // supports (filled circles on stems) at xL, xR
+    [s.xL,s.xR].forEach(xs=>{
+      const px=X(xs);
+      g+=`<line x1="${px}" y1="${beamY+14}" x2="${px}" y2="${beamY+46}" stroke="var(--accent)" stroke-width="1.5"/>`;
+      g+=`<circle cx="${px}" cy="${beamY+30}" r="8" fill="var(--accent)"/>`;
+      g+=`<line x1="${px-12}" y1="${beamY+40}" x2="${px+12}" y2="${beamY+40}" stroke="var(--accent)" stroke-width="1.5"/>`;
+    });
+    // load arrow
+    const lx=X(s.xP);
+    g+=`<line x1="${lx}" y1="${beamY-58}" x2="${lx}" y2="${beamY-16}" stroke="var(--load)" stroke-width="2.5"/>`;
+    g+=`<path d="M${lx-6},${beamY-26} L${lx},${beamY-14} L${lx+6},${beamY-26} Z" fill="var(--load)"/>`;
+    g+=`<text x="${lx}" y="${beamY-64}" text-anchor="middle" font-size="13" font-weight="600" fill="var(--load)">${fmt(s.P,0)} N</text>`;
+    // dimension line left support -> load, load -> right support
+    const dimY=beamY+62;
+    function dim(xa,xb,label){
+      const a=X(xa),b=X(xb);
+      g+=`<line x1="${a}" y1="${dimY}" x2="${b}" y2="${dimY}" stroke="var(--muted)" stroke-width="1"/>`;
+      g+=`<line x1="${a}" y1="${dimY-4}" x2="${a}" y2="${dimY+4}" stroke="var(--muted)" stroke-width="1"/>`;
+      g+=`<line x1="${b}" y1="${dimY-4}" x2="${b}" y2="${dimY+4}" stroke="var(--muted)" stroke-width="1"/>`;
+      g+=`<text x="${(a+b)/2}" y="${dimY-6}" text-anchor="middle" font-size="11" fill="var(--muted)">${label}</text>`;
+    }
+    if(s.xP>s.xL) dim(s.xL,s.xP, (s.xP-s.xL)+' mm');
+    if(s.xR>s.xP) dim(s.xP,s.xR, (s.xR-s.xP)+' mm');
+    // overall length dim
+    const dimY2=beamY+84;
+    g+=`<line x1="${bx0}" y1="${dimY2}" x2="${bx1}" y2="${dimY2}" stroke="var(--line)" stroke-width="1"/>`;
+    g+=`<text x="${(bx0+bx1)/2}" y="${dimY2+14}" text-anchor="middle" font-size="11" fill="var(--muted)">350 mm overall</text>`;
+
+    // ===== SHEAR DIAGRAM =====
+    g+=diagLabel('Shear force V (N)', vZero);
+    g+=axis(vZero);
+    // filled steps
+    let vpath=`M${X(0)},${vZero}`;
+    vIntervals.forEach(iv=>{
+      const y=vZero - iv.v*vScale;
+      vpath+=` L${X(iv.x0)},${y} L${X(iv.x1)},${y}`;
+    });
+    vpath+=` L${X(Lbeam)},${vZero} Z`;
+    g+=`<path d="${vpath}" fill="rgba(47,109,176,.18)" stroke="var(--vpos)" stroke-width="2"/>`;
+    // peak label
+    vIntervals.forEach(iv=>{
+      if(Math.abs(Math.abs(iv.v)-vmax)<1e-6 && vmax>0){
+        const xm=(iv.x0+iv.x1)/2, y=vZero-iv.v*vScale;
+        g+=`<text x="${X(xm)}" y="${y+(iv.v>0?-6:14)}" text-anchor="middle" font-size="11" font-weight="600" fill="var(--vpos)">${fmt(iv.v,0)}</text>`;
+      }
+    });
+
+    // ===== MOMENT DIAGRAM =====
+    g+=diagLabel('Bending moment M (N·mm)', mZero);
+    g+=axis(mZero);
+    let mpath=`M${X(mPts[0].x)},${mZero - mPts[0].m*mScale}`;
+    for(let i=1;i<mPts.length;i++) mpath+=` L${X(mPts[i].x)},${mZero - mPts[i].m*mScale}`;
+    const mfill=`M${X(0)},${mZero} `+mPts.map(p=>`L${X(p.x)},${mZero-p.m*mScale}`).join(' ')+` L${X(Lbeam)},${mZero} Z`;
+    g+=`<path d="${mfill}" fill="rgba(31,157,107,.16)"/>`;
+    g+=`<path d="${mpath}" fill="none" stroke="var(--mpos)" stroke-width="2"/>`;
+    // peak marker
+    mPts.forEach(p=>{
+      if(Math.abs(Math.abs(p.m)-mmax)<1e-6 && mmax>0){
+        const y=mZero-p.m*mScale;
+        g+=`<circle cx="${X(p.x)}" cy="${y}" r="3" fill="var(--mpos)"/>`;
+        g+=`<text x="${X(p.x)}" y="${y+(p.m>0?-8:16)}" text-anchor="middle" font-size="11" font-weight="600" fill="var(--mpos)">${fmt(p.m,0)}</text>`;
+      }
+    });
+
+    el('diagram').innerHTML=g;
+  }
+
+  function axis(y){
+    return `<line x1="${X(0)}" y1="${y}" x2="${X(Lbeam)}" y2="${y}" stroke="var(--line)" stroke-width="1.5"/>`;
+  }
+  function diagLabel(txt,yZero){
+    return `<text x="${ML}" y="${yZero-74}" font-size="12" font-weight="600" fill="var(--muted)">${txt}</text>`;
+  }
+
+  // ---------- cross-section drawing ----------
+  function drawSection(){
+    const sc=2.4, ox=130, oy=26; // scale and origin (top)
+    const {bf,tf,tw,hw,H}=SEC;
+    const w=bf*sc, flange=tf*sc, web=tw*sc, webH=hw*sc, totH=H*sc;
+    const cx=ox;
+    let g='';
+    const left=cx-w/2;
+    // top flange
+    g+=`<rect x="${left}" y="${oy}" width="${w}" height="${flange}" fill="#cfd4dc" stroke="var(--accent)" stroke-width="1"/>`;
+    // web
+    g+=`<rect x="${cx-web/2}" y="${oy+flange}" width="${web}" height="${webH}" fill="#cfd4dc" stroke="var(--accent)" stroke-width="1"/>`;
+    // bottom flange
+    g+=`<rect x="${left}" y="${oy+flange+webH}" width="${w}" height="${flange}" fill="#cfd4dc" stroke="var(--accent)" stroke-width="1"/>`;
+    // neutral axis
+    const nay=oy+totH/2;
+    g+=`<line x1="${left-18}" y1="${nay}" x2="${left+w+18}" y2="${nay}" stroke="var(--load)" stroke-dasharray="5 4" stroke-width="1"/>`;
+    g+=`<text x="${left+w+20}" y="${nay+3}" font-size="10" fill="var(--load)">NA</text>`;
+    // dims
+    g+=`<text x="${cx}" y="${oy-8}" text-anchor="middle" font-size="10" fill="var(--muted)">32</text>`;
+    g+=`<text x="${left-10}" y="${oy+flange/2+3}" text-anchor="end" font-size="10" fill="var(--muted)">6</text>`;
+    g+=`<text x="${cx+web/2+6}" y="${oy+flange+webH/2}" font-size="10" fill="var(--muted)">web 30</text>`;
+    g+=`<text x="${cx+web/2+6}" y="${oy+flange+webH/2+13}" font-size="10" fill="var(--muted)">tall 64</text>`;
+    // overall height dim
+    g+=`<line x1="${left-14}" y1="${oy}" x2="${left-14}" y2="${oy+totH}" stroke="var(--muted)" stroke-width="1"/>`;
+    g+=`<text x="${left-30}" y="${oy+totH/2+3}" text-anchor="middle" font-size="10" fill="var(--muted)" transform="rotate(-90 ${left-30} ${oy+totH/2})">76 mm</text>`;
+    el('section').innerHTML=g;
+  }
+
+  // ---------- pseudo-3D isometric ----------
+  function drawIso(){
+    // extrude the I profile along a depth vector
+    const sc=2.0, dx=70, dy=-34; // depth offset (iso)
+    const {bf,tf,tw,hw,H}=SEC;
+    const ox=40, oy=70;
+    const w=bf*sc, fl=tf*sc, web=tw*sc, webH=hw*sc, totH=H*sc;
+    const cx=ox+w/2;
+    // front I outline points (x,y) top-left origin
+    function P(x,y){return [ox+x, oy+y];}
+    const L=0, Rr=w, wl=(w-web)/2, wr=(w+web)/2;
+    const pts=[
+      P(L,0),P(Rr,0),P(Rr,fl),P(wr,fl),P(wr,fl+webH),P(Rr,fl+webH),
+      P(Rr,totH),P(L,totH),P(L,fl+webH),P(wl,fl+webH),P(wl,fl),P(L,fl)
+    ];
+    const face=pts.map(p=>p.join(',')).join(' ');
+    let g='';
+    // back face (shifted)
+    const back=pts.map(p=>[p[0]+dx,p[1]+dy].join(',')).join(' ');
+    g+=`<polygon points="${back}" fill="#aeb4bf" stroke="var(--beam2)" stroke-width="1"/>`;
+    // connect top edges (depth) - draw top flange top surface + right side
+    // top surface
+    g+=`<polygon points="${pts[0].join(',')} ${pts[1].join(',')} ${[pts[1][0]+dx,pts[1][1]+dy].join(',')} ${[pts[0][0]+dx,pts[0][1]+dy].join(',')}" fill="#c7ccd4" stroke="var(--beam2)" stroke-width="1"/>`;
+    // right side of top flange
+    g+=`<polygon points="${pts[1].join(',')} ${pts[2].join(',')} ${[pts[2][0]+dx,pts[2][1]+dy].join(',')} ${[pts[1][0]+dx,pts[1][1]+dy].join(',')}" fill="#9aa0ab" stroke="var(--beam2)" stroke-width="1"/>`;
+    // bottom flange front-bottom surface
+    g+=`<polygon points="${pts[7].join(',')} ${pts[6].join(',')} ${[pts[6][0]+dx,pts[6][1]+dy].join(',')} ${[pts[7][0]+dx,pts[7][1]+dy].join(',')}" fill="#b4bac4" stroke="var(--beam2)" stroke-width="1"/>`;
+    // front face
+    g+=`<polygon points="${face}" fill="#cfd4dc" stroke="var(--accent)" stroke-width="1.2"/>`;
+    // length label
+    g+=`<text x="${ox+w+dx/2+6}" y="${oy+totH+dy+8}" font-size="10" fill="var(--muted)">length 350 mm</text>`;
+    g+=`<text x="${ox}" y="${oy+totH+22}" font-size="11" font-weight="600" fill="var(--muted)">Pseudo-3D view</text>`;
+    el('iso').innerHTML=g;
+  }
+
+  // ---------- wiring ----------
+  function setActive(){
+    const s=state();
+    el('btnCenter').classList.toggle('active', s.xP===175);
+    el('btnOff').classList.toggle('active', s.xP===140);
+    document.querySelectorAll('[data-inset]').forEach(b=>b.classList.toggle('active', +b.dataset.inset===s.d));
+  }
+  function update(){ render(); setActive(); }
+
+  pos.addEventListener('input',update);
+  inset.addEventListener('input',update);
+  load.addEventListener('input',update);
+  document.querySelectorAll('[data-pos]').forEach(b=>b.addEventListener('click',()=>{pos.value=b.dataset.pos;update();}));
+  document.querySelectorAll('[data-inset]').forEach(b=>b.addEventListener('click',()=>{inset.value=b.dataset.inset;update();}));
+
+  drawSection(); drawIso(); update();
+})();
+</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>
